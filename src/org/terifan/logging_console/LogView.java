@@ -479,9 +479,22 @@ public class LogView extends JPanel
 					g.drawString(Long.toString(maximum), 2, top + g.getFontMetrics().getAscent());
 					g.drawString("0", 2, bottom);
 					g.drawLine(left, bottom, width - 8, bottom);
-					g.drawString(mAxisTime.format(now - FREQUENCY_MINUTES * MINUTE_MILLIS), left, height - 3);
-					String end = mAxisTime.format(now);
-					g.drawString(end, width - 8 - g.getFontMetrics().stringWidth(end), height - 3);
+					int digitWidth = 0;
+					for (char digit = '0'; digit <= '9'; digit++)
+					{
+						digitWidth = Math.max(digitWidth, g.getFontMetrics().charWidth(digit));
+					}
+					int labelWidth = 4 * digitWidth + g.getFontMetrics().charWidth(':');
+					int intervals = Math.max(1, Math.min(4, plotWidth / (labelWidth * 3 / 2 + 8)));
+					long window = FREQUENCY_MINUTES * MINUTE_MILLIS;
+					for (int i = 0; i <= intervals; i++)
+					{
+						String label = mAxisTime.format(now - window + window * i / intervals);
+						int actualWidth = g.getFontMetrics().stringWidth(label);
+						int x = left + i * plotWidth / intervals - actualWidth / 2;
+						x = Math.max(left, Math.min(width - 8 - actualWidth, x));
+						g.drawString(label, x, height - 3);
+					}
 					if (maximum > 0)
 					{
 						long start = now - FREQUENCY_MINUTES * MINUTE_MILLIS;

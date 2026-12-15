@@ -871,7 +871,21 @@ public class LogViewTest
 			check(graph.isVisible() && graph.getHeight() == 180 && graph.getY() < logPanel(view).getY(), "frequency graph opens above the log");
 			graph.setSize(1000, 200);
 			BufferedImage image = paintGraph(graph);
-			check((image.getRGB(34, 8) & 0xFFFFFF) == (Color.LIGHT_GRAY.getRGB() & 0xFFFFFF), "frequency background is light gray and legend is absent");
+			check(image.getRGB(34, 8) == graph.getBackground().getRGB(), "frequency legend is absent");
+			int labelTop = graph.getHeight() - graph.getFontMetrics(graph.getFont()).getHeight() - 3;
+			for (int tick = 1; tick < 4; tick++)
+			{
+				int center = 32 + tick * 960 / 4;
+				boolean hasLabel = false;
+				for (int x = center - 25; x <= center + 25; x++)
+				{
+					for (int y = labelTop; y < graph.getHeight(); y++)
+					{
+						hasLabel |= image.getRGB(x, y) != graph.getBackground().getRGB();
+					}
+				}
+				check(hasLabel, "frequency axis has intermediate time labels");
+			}
 			int recentX = graphBarX(time, System.currentTimeMillis());
 			int olderX = graphBarX(time - 70_000, System.currentTimeMillis());
 			int verboseColor = color(view, 1);
