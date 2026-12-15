@@ -11,7 +11,7 @@ LoggingConsole is a Java Swing component for displaying and exploring log rows i
 - Multi-row selection and clipboard copying.
 - Configurable date and millisecond display.
 
-[![LoggingConsole desktop window showing color-coded log rows, filter controls, a frequency graph, and a details pane](screenshot.jxl)]
+![LoggingConsole desktop window showing color-coded log rows, filter controls, a frequency graph, and a details pane](screenshot.jxl)
 
 ## Build
 
