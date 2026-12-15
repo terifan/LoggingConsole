@@ -1,46 +1,42 @@
 package org.terifan.logging_console;
 
+import java.io.Serializable;
 
-public class LogRow
+
+public class LogRow implements Serializable
 {
-	private String mTime;
-	private int mDepth;
-	private int mColor;
-	private String mTag;
-	private String mMessage;
-	private String mLogType;
+	private final static long serialVersionUID = 1L;
+
+	protected long mTime;
+	protected byte mDepth;
+	protected byte mSeverity;
+	protected String mTag;
+	protected String mMessage;
 
 
-	public LogRow(String aTime, String aLogType, int aDepth, int aColor, String aTag, String aMessage)
+	public LogRow(long aTime, int aSeverity, int aDepth, String aTag, String aMessage)
 	{
 		mTime = aTime;
-		mLogType = aLogType;
-		mDepth = aDepth;
-		mColor = aColor;
+		mSeverity = (byte)aSeverity;
+		mDepth = (byte)aDepth;
 		mTag = aTag;
 		mMessage = aMessage;
 	}
 
 
-	public String getLogType()
+	public byte getSeverity()
 	{
-		return mLogType;
+		return mSeverity;
 	}
 
 
-	public int getDepth()
+	public byte getDepth()
 	{
 		return mDepth;
 	}
 
 
-	public int getColor()
-	{
-		return mColor;
-	}
-
-
-	public String getTime()
+	public long getTime()
 	{
 		return mTime;
 	}
