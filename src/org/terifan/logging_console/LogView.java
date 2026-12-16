@@ -3,6 +3,7 @@ package org.terifan.logging_console;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import static java.awt.Component.LEFT_ALIGNMENT;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.FontMetrics;
@@ -12,6 +13,7 @@ import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.Stroke;
 import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.StringSelection;
@@ -90,13 +92,17 @@ public class LogView extends JPanel
 	protected DateFormat mDateFormat = new SimpleDateFormat("HH:mm:ss");
 	protected Color[] mSeverityColors =
 	{
-		new Color(70, 130, 180), new Color(7, 175, 230), new Color(63, 94, 204), new Color(213, 170, 69), new Color(184, 58, 62),
-		new Color(59, 0, 91), new Color(0, 0, 0)
+		new Color(193, 193, 193), new Color(114, 159, 193), new Color(63, 94, 204), new Color(213, 170, 69), new Color(184, 58, 62),
+		new Color(89, 0, 46), new Color(0, 0, 0)
 	};
 	protected String[] mSeverity =
 	{
 		"DEBUG", "VERBOSE", "INFO", "WARN", "ERROR", "SEVERE", "FATAL"
 	};
+	public enum Levels
+	{
+		DEBUG, VERBOSE, INFO, WARN, ERROR, SEVERE, FATAL
+	}
 
 	protected int mTimeWidth = 90;
 	protected int mTypeWidth = 100;
@@ -360,6 +366,18 @@ public class LogView extends JPanel
 	}
 
 
+	private static long frequencyWindowStart(long aNow)
+	{
+		return (Math.floorDiv(aNow, MINUTE_MILLIS) - FREQUENCY_MINUTES + 1) * MINUTE_MILLIS;
+	}
+
+
+	static int frequencyBarX(int aIndex, int aLeft, int aPlotWidth)
+	{
+		return aLeft + (int)((long)aIndex * aPlotWidth / FREQUENCY_MINUTES);
+	}
+
+
 	static class FrequencyHistory
 	{
 		private final int mSeverityCount;
@@ -375,7 +393,7 @@ public class LogView extends JPanel
 		void add(long aTime, int aSeverity, long aNow)
 		{
 			prune(aNow);
-			if (aTime >= aNow - FREQUENCY_MINUTES * MINUTE_MILLIS)
+			if (aTime >= frequencyWindowStart(aNow))
 			{
 				mEvents.computeIfAbsent(aTime, time -> new long[mSeverityCount])[aSeverity]++;
 			}
@@ -385,10 +403,9 @@ public class LogView extends JPanel
 		long[][] counts(long aNow)
 		{
 			prune(aNow);
-			long start = aNow - FREQUENCY_MINUTES * MINUTE_MILLIS;
+			long start = frequencyWindowStart(aNow);
 			long firstMinute = Math.floorDiv(start, MINUTE_MILLIS);
-			// The rolling window can overlap partial minutes at both ends.
-			long[][] counts = new long[FREQUENCY_MINUTES + 1][mSeverityCount];
+			long[][] counts = new long[FREQUENCY_MINUTES][mSeverityCount];
 			mEvents.subMap(start, true, aNow, true).forEach((time, values) ->
 			{
 				int bucket = (int)(Math.floorDiv(time, MINUTE_MILLIS) - firstMinute);
@@ -403,7 +420,7 @@ public class LogView extends JPanel
 
 		private void prune(long aNow)
 		{
-			mEvents.headMap(aNow - FREQUENCY_MINUTES * MINUTE_MILLIS, false).clear();
+			mEvents.headMap(frequencyWindowStart(aNow), false).clear();
 		}
 	}
 
@@ -487,9 +504,10 @@ public class LogView extends JPanel
 					int labelWidth = 4 * digitWidth + g.getFontMetrics().charWidth(':');
 					int intervals = Math.max(1, Math.min(4, plotWidth / (labelWidth * 3 / 2 + 8)));
 					long window = FREQUENCY_MINUTES * MINUTE_MILLIS;
+					long start = frequencyWindowStart(now);
 					for (int i = 0; i <= intervals; i++)
 					{
-						String label = mAxisTime.format(now - window + window * i / intervals);
+						String label = mAxisTime.format(start + window * i / intervals);
 						int actualWidth = g.getFontMetrics().stringWidth(label);
 						int x = left + i * plotWidth / intervals - actualWidth / 2;
 						x = Math.max(left, Math.min(width - 8 - actualWidth, x));
@@ -497,17 +515,10 @@ public class LogView extends JPanel
 					}
 					if (maximum > 0)
 					{
-						long start = now - FREQUENCY_MINUTES * MINUTE_MILLIS;
-						long firstMinute = Math.floorDiv(start, MINUTE_MILLIS);
 						for (int i = 0; i < counts.length; i++)
 						{
-							long minuteStart = (firstMinute + i) * MINUTE_MILLIS;
-							long visibleStart = Math.max(start, minuteStart);
-							long visibleEnd = Math.min(now, minuteStart + MINUTE_MILLIS);
-							int x1 = left + (int)((visibleStart - start) * plotWidth / (FREQUENCY_MINUTES * MINUTE_MILLIS));
-							int x2 = left + (int)((visibleEnd - start) * plotWidth / (FREQUENCY_MINUTES * MINUTE_MILLIS));
-							x1 = Math.min(x1, left + plotWidth - 1);
-							x2 = Math.max(x1 + 1, x2);
+							int x1 = frequencyBarX(i, left, plotWidth);
+							int x2 = frequencyBarX(i + 1, left, plotWidth);
 							long accumulated = 0;
 							int previous = bottom;
 							for (int severity = 0; severity < mSeverity.length; severity++)
@@ -530,13 +541,23 @@ public class LogView extends JPanel
 		panel.setOpaque(true);
 		panel.setBackground(new Color(240, 240, 240));
 		panel.setPreferredSize(new Dimension(0, 180));
-		mFrequencyTimer = new Timer(1000, event -> panel.repaint());
+		mFrequencyTimer = new Timer(0, event ->
+		{
+			if (panel.isShowing())
+			{
+				panel.repaint();
+				mFrequencyTimer.setInitialDelay((int)(MINUTE_MILLIS - Math.floorMod(System.currentTimeMillis(), MINUTE_MILLIS)));
+				mFrequencyTimer.restart();
+			}
+		});
+		mFrequencyTimer.setRepeats(false);
 		panel.addHierarchyListener(event ->
 		{
 			if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0)
 			{
 				if (panel.isShowing())
 				{
+					mFrequencyTimer.setInitialDelay((int)(MINUTE_MILLIS - Math.floorMod(System.currentTimeMillis(), MINUTE_MILLIS)));
 					mFrequencyTimer.start();
 				}
 				else
@@ -939,14 +960,18 @@ public class LogView extends JPanel
 						g.setColor(LogView.this.getForeground());
 						g.drawString(mDateFormat.format(row.getTime()), timeX, y - 4);
 						g.drawString(mSeverity[row.getSeverity()], timeX + timeWidth, y - 4);
-						g.drawString(row.getTag(), timeX + timeWidth + mTypeWidth, y - 4);
-						g.drawString(row.getMessage(), timeX + timeWidth + mTypeWidth + mTagWidth + mIndentWidth * row.getDepth(), y - 4);
+						int tagX = timeX + timeWidth + mTypeWidth;
+						Shape oldClip = g.getClip();
+						g.clipRect(tagX, 0, mTagWidth, h);
+						g.drawString(row.getTag(), tagX, y - 4);
+						g.setClip(oldClip);
+						g.drawString(row.getMessage(), timeX + timeWidth + mTypeWidth + mTagWidth + 20 + mIndentWidth * row.getDepth(), y - 4);
 
 						g.setColor(mStrokeColor);
 						g.setStroke(mLineStroke);
 						for (int i = 0; i < row.getDepth(); i++)
 						{
-							int x = timeX + timeWidth + mTypeWidth + mTagWidth + mIndentWidth * i;
+							int x = timeX + timeWidth + mTypeWidth + mTagWidth + 20 + mIndentWidth * i;
 							g.drawLine(x, y - mRowHeight + 2, x, y - 1);
 						}
 						g.setStroke(oldStroke);
