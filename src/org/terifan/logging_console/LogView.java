@@ -4,6 +4,7 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import static java.awt.Component.LEFT_ALIGNMENT;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.FontMetrics;
@@ -40,6 +41,7 @@ import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import javax.swing.AbstractAction;
 import javax.swing.AbstractButton;
@@ -74,9 +76,7 @@ import javax.swing.event.DocumentListener;
 
 public class LogView extends JPanel
 {
-	private static final int ROW_BATCH_SIZE = 10;
 	private static final long MINUTE_MILLIS = 60_000L;
-	private static final int FREQUENCY_MINUTES = 120;
 	private static final int ICON_SIZE = 16;
 	private static final int ICON_LEFT_PANE = 0;
 	private static final int ICON_RIGHT_PANE = 1;
@@ -86,7 +86,8 @@ public class LogView extends JPanel
 
 	private transient Stroke mLineStroke;
 
-	protected Color mSeparatorColor = new Color(245, 245, 245);
+//	protected Color mBackground = new Color(240, 240, 240);
+//	protected Color mSeparatorColor = new Color(245, 245, 245);
 	protected Color mStrokeColor = new Color(128, 128, 128);
 	protected Color mSelectionColor = new Color(0xDCEBFF);
 	protected DateFormat mDateFormat = new SimpleDateFormat("HH:mm:ss");
@@ -95,20 +96,23 @@ public class LogView extends JPanel
 		new Color(193, 193, 193), new Color(114, 159, 193), new Color(63, 94, 204), new Color(213, 170, 69), new Color(184, 58, 62),
 		new Color(89, 0, 46), new Color(0, 0, 0)
 	};
-	protected String[] mSeverity =
-	{
-		"DEBUG", "VERBOSE", "INFO", "WARN", "ERROR", "SEVERE", "FATAL"
-	};
-	public enum Levels
+
+
+	public enum LogLevel
 	{
 		DEBUG, VERBOSE, INFO, WARN, ERROR, SEVERE, FATAL
 	}
+	protected String[] mSeverity = Stream.of(LogLevel.values()).map(e -> e.name()).toArray(String[]::new);
 
 	protected int mTimeWidth = 90;
 	protected int mTypeWidth = 100;
 	protected int mTagWidth = 250;
 	protected int mIndentWidth = 50;
 	protected int mRowHeight = 17;
+	protected int mFilterWidth = 220;
+	protected int mRowBatchSize = 10;
+	protected int mFrequencyMinutes = 240;
+	protected int mMaxLines = 10_000;
 
 	private ArrayList<LogRow> mRows;
 	private ArrayList<Long> mVisibleRows = new ArrayList<>();
@@ -130,19 +134,33 @@ public class LogView extends JPanel
 	private JTextField mDetailDepth;
 	private JTextField mDetailTag;
 	private JTextArea mDetailMessage;
-	private int mMaxLines;
+	private Color mGridColor;
 
 
-	public LogView(int aMaxLines)
+	public LogView()
 	{
 		super(new BorderLayout());
 
+		buildUI();
+		addPropertyChangeListener("background", event -> updateColors());
+		addPropertyChangeListener("foreground", event -> updateColors());
+	}
+
+
+	public LogView setMaxLines(int aMaxLines)
+	{
+		mMaxLines = aMaxLines;
+		return this;
+	}
+
+
+	public void buildUI()
+	{
 		mLineStroke = new BasicStroke(1, 0, 0, 1, new float[]
 		{
 			1f
 		}, 0f);
 
-		mMaxLines = aMaxLines;
 		mRows = new ArrayList<>();
 		mFrequencyHistory = new FrequencyHistory(mSeverity.length);
 
@@ -150,12 +168,10 @@ public class LogView extends JPanel
 		mScrollBar.addAdjustmentListener(mAdjustmentListener);
 
 		mLogPanel.setOpaque(true);
-		mLogPanel.setBackground(Color.WHITE);
 		mLogPanel.setFocusable(true);
 		mLogPanel.addComponentListener(mComponentAdapter);
 		mLogPanel.addMouseListener(mMouseAdapter);
 		mLogPanel.addMouseWheelListener(mMouseAdapter);
-
 		JPanel logArea = new JPanel(new BorderLayout());
 		logArea.add(mLogPanel, BorderLayout.CENTER);
 		mFrequencyPanel = createFrequencyPanel();
@@ -169,6 +185,7 @@ public class LogView extends JPanel
 		rightPanel.add(mDetailsPanel, BorderLayout.CENTER);
 		super.add(rightPanel, BorderLayout.EAST);
 		super.add(createFilterPane(), BorderLayout.WEST);
+		updateColors();
 
 		getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK), "copyRows");
 		getActionMap().put("copyRows", new AbstractAction()
@@ -192,11 +209,30 @@ public class LogView extends JPanel
 	}
 
 
+	private void updateColors()
+	{
+		mLogPanel.setBackground(getBackground());
+		Color background = mLogPanel.getBackground();
+		Color foreground = getForeground() == null ? mLogPanel.getForeground() : getForeground();
+		mFrequencyPanel.setBackground(background);
+		mGridColor = new Color(
+			(background.getRed() * 8 + 2 * foreground.getRed() + 5) / 10,
+			(background.getGreen() * 8 + 2 * foreground.getGreen() + 5) / 10,
+			(background.getBlue() * 8 + 2 * foreground.getBlue() + 5) / 10);
+		mLogPanel.setBorder(BorderFactory.createLineBorder(mGridColor));
+		mLogPanel.repaint();
+		mFrequencyPanel.repaint();
+	}
+
+
 	private JPanel createFilterPane()
 	{
 		JPanel pane = new JPanel(new BorderLayout(0, 8));
 		pane.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
-		pane.setPreferredSize(new Dimension(220, 320));
+		pane.setPreferredSize(new Dimension(mFilterWidth, 320));
+		JComponent resizeHandle = createPaneResizeHandle(pane, true);
+		pane.add(resizeHandle, BorderLayout.EAST);
+//		pane.setBackground(mBackground);
 
 		JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEADING, 2, 0));
 		JToggleButton leftButton = createPaneButton(ICON_LEFT_PANE, "Toggle filters");
@@ -214,8 +250,9 @@ public class LogView extends JPanel
 		leftButton.addActionListener(event ->
 		{
 			content.setVisible(leftButton.isSelected());
+			resizeHandle.setVisible(leftButton.isSelected());
 			toolbar.setLayout(leftButton.isSelected() ? new FlowLayout(FlowLayout.LEADING, 2, 0) : new GridLayout(0, 1, 0, 2));
-			pane.setPreferredSize(new Dimension(leftButton.isSelected() ? 220 : toolbar.getPreferredSize().width + 8, 320));
+			pane.setPreferredSize(new Dimension(leftButton.isSelected() ? mFilterWidth : toolbar.getPreferredSize().width + 8, 320));
 			revalidate();
 			repaint();
 		});
@@ -241,7 +278,7 @@ public class LogView extends JPanel
 		mTextFilter.setMaximumSize(new Dimension(Integer.MAX_VALUE, mTextFilter.getPreferredSize().height));
 		controls.add(mTextFilter);
 		controls.add(Box.createVerticalStrut(8));
-		controls.add(new JLabel("Severity (none = all):"));
+		controls.add(new JLabel("Severity:"));
 		mSeverityFilter = new FilterList("Severity filter", false);
 		for (String severity : mSeverity)
 		{
@@ -254,8 +291,12 @@ public class LogView extends JPanel
 
 		mTagFilter = new FilterList("Tag filter", true);
 		JScrollPane tags = new JScrollPane(mTagFilter);
-		tags.setBorder(BorderFactory.createTitledBorder("Tags (none = all)"));
-		content.add(tags, BorderLayout.CENTER);
+		JLabel tagsLabel = new JLabel("Tags:");
+		tagsLabel.setLabelFor(mTagFilter);
+		JPanel tagsPanel = new JPanel(new BorderLayout());
+		tagsPanel.add(tagsLabel, BorderLayout.NORTH);
+		tagsPanel.add(tags, BorderLayout.CENTER);
+		content.add(tagsPanel, BorderLayout.CENTER);
 
 		JPanel depthPanel = new JPanel(new BorderLayout(8, 0));
 		JLabel depthLabel = new JLabel("Max depth:");
@@ -290,6 +331,74 @@ public class LogView extends JPanel
 			}
 		});
 		return pane;
+	}
+
+
+	private JComponent createPaneResizeHandle(JPanel aPane, boolean aLeft)
+	{
+		JComponent handle = new JComponent()
+		{
+			@Override
+			protected void paintComponent(Graphics aGraphics)
+			{
+				aGraphics.setColor(mStrokeColor);
+				int x = getWidth() / 2;
+				int y = getHeight() / 2;
+				aGraphics.drawLine(x - 1, y - 10, x - 1, y + 10);
+				aGraphics.drawLine(x + 1, y - 10, x + 1, y + 10);
+			}
+		};
+		handle.setPreferredSize(new Dimension(6, 0));
+		handle.setCursor(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR));
+		handle.setToolTipText("Drag to resize pane");
+		MouseAdapter mouse = new MouseAdapter()
+		{
+			private int mStartX;
+			private int mStartWidth;
+			private boolean mDragging;
+
+
+			@Override
+			public void mousePressed(MouseEvent aEvent)
+			{
+				if (SwingUtilities.isLeftMouseButton(aEvent))
+				{
+					mStartX = SwingUtilities.convertPoint(handle, aEvent.getPoint(), LogView.this).x;
+					mStartWidth = aPane.getWidth();
+					mDragging = true;
+				}
+			}
+
+
+			@Override
+			public void mouseDragged(MouseEvent aEvent)
+			{
+				if (mDragging)
+				{
+					int x = SwingUtilities.convertPoint(handle, aEvent.getPoint(), LogView.this).x;
+					int requested = mStartWidth + (aLeft ? x - mStartX : mStartX - x);
+					int available = Math.max(0, aPane.getWidth() + mLogPanel.getParent().getWidth() - 80);
+					int width = Math.max(Math.min(80, available), Math.min(available, requested));
+					aPane.setPreferredSize(new Dimension(width, aPane.getPreferredSize().height));
+					if (aLeft)
+					{
+						mFilterWidth = width;
+					}
+					aPane.revalidate();
+					LogView.this.repaint();
+				}
+			}
+
+
+			@Override
+			public void mouseReleased(MouseEvent aEvent)
+			{
+				mDragging = false;
+			}
+		};
+		handle.addMouseListener(mouse);
+		handle.addMouseMotionListener(mouse);
+		return handle;
 	}
 
 
@@ -366,19 +475,19 @@ public class LogView extends JPanel
 	}
 
 
-	private static long frequencyWindowStart(long aNow)
+	private long frequencyWindowStart(long aNow)
 	{
-		return (Math.floorDiv(aNow, MINUTE_MILLIS) - FREQUENCY_MINUTES + 1) * MINUTE_MILLIS;
+		return (Math.floorDiv(aNow, MINUTE_MILLIS) - mFrequencyMinutes + 1) * MINUTE_MILLIS;
 	}
 
 
-	static int frequencyBarX(int aIndex, int aLeft, int aPlotWidth)
+	int frequencyBarX(int aIndex, int aLeft, int aPlotWidth)
 	{
-		return aLeft + (int)((long)aIndex * aPlotWidth / FREQUENCY_MINUTES);
+		return aLeft + (int)((long)aIndex * aPlotWidth / mFrequencyMinutes);
 	}
 
 
-	static class FrequencyHistory
+	class FrequencyHistory
 	{
 		private final int mSeverityCount;
 		private final NavigableMap<Long, long[]> mEvents = new TreeMap<>();
@@ -405,7 +514,7 @@ public class LogView extends JPanel
 			prune(aNow);
 			long start = frequencyWindowStart(aNow);
 			long firstMinute = Math.floorDiv(start, MINUTE_MILLIS);
-			long[][] counts = new long[FREQUENCY_MINUTES][mSeverityCount];
+			long[][] counts = new long[mFrequencyMinutes][mSeverityCount];
 			mEvents.subMap(start, true, aNow, true).forEach((time, values) ->
 			{
 				int bucket = (int)(Math.floorDiv(time, MINUTE_MILLIS) - firstMinute);
@@ -454,6 +563,7 @@ public class LogView extends JPanel
 			{
 				super.paintComponent(aGraphics);
 				Graphics2D g = (Graphics2D)aGraphics.create();
+				g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
 				try
 				{
 					long now = System.currentTimeMillis();
@@ -483,7 +593,9 @@ public class LogView extends JPanel
 					int width = getWidth();
 					int height = getHeight();
 					int lineHeight = g.getFontMetrics().getHeight();
-					int left = Math.max(32, g.getFontMetrics().stringWidth(Long.toString(maximum)) + 8);
+					String middleLabel = Long.toString(maximum / 2) + (maximum % 2 == 0 ? "" : ".5");
+					int labelWidth = Math.max(g.getFontMetrics().stringWidth(Long.toString(maximum)), g.getFontMetrics().stringWidth(middleLabel));
+					int left = Math.max(32, labelWidth + 8);
 					int top = 8;
 					int bottom = height - lineHeight - 4;
 					int plotWidth = width - left - 8;
@@ -492,18 +604,38 @@ public class LogView extends JPanel
 					{
 						return;
 					}
-					g.setColor(LogView.this.getForeground());
-					g.drawString(Long.toString(maximum), 2, top + g.getFontMetrics().getAscent());
-					g.drawString("0", 2, bottom);
-					g.drawLine(left, bottom, width - 8, bottom);
 					int digitWidth = 0;
 					for (char digit = '0'; digit <= '9'; digit++)
 					{
 						digitWidth = Math.max(digitWidth, g.getFontMetrics().charWidth(digit));
 					}
-					int labelWidth = 4 * digitWidth + g.getFontMetrics().charWidth(':');
-					int intervals = Math.max(1, Math.min(4, plotWidth / (labelWidth * 3 / 2 + 8)));
-					long window = FREQUENCY_MINUTES * MINUTE_MILLIS;
+					int timeLabelWidth = 4 * digitWidth + g.getFontMetrics().charWidth(':');
+					int intervals = Math.max(1, Math.min(4, plotWidth / (timeLabelWidth * 3 / 2 + 8)));
+					int middle = bottom - plotHeight / 2;
+					Stroke stroke = g.getStroke();
+					g.setStroke(new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1, new float[]
+					{
+						1, 3
+					}, 0));
+					g.setColor(mGridColor);
+					g.drawLine(left, middle, width - 8, middle);
+					for (int i = 1; i < intervals; i++)
+					{
+						int x = left + i * plotWidth / intervals;
+						g.drawLine(x, top, x, bottom);
+					}
+					g.setStroke(stroke);
+					g.setColor(LogView.this.getForeground());
+					g.drawString(Long.toString(maximum), 2, top + g.getFontMetrics().getAscent());
+					if (maximum > 0 && plotHeight >= 2 * lineHeight)
+					{
+						g.drawString(middleLabel, 2, middle + (g.getFontMetrics().getAscent() - g.getFontMetrics().getDescent()) / 2);
+					}
+					g.drawString("0", 2, bottom);
+					g.setColor(mGridColor);
+					g.drawLine(left, bottom, width - 8, bottom);
+					g.setColor(getForeground());
+					long window = mFrequencyMinutes * MINUTE_MILLIS;
 					long start = frequencyWindowStart(now);
 					for (int i = 0; i <= intervals; i++)
 					{
@@ -538,8 +670,8 @@ public class LogView extends JPanel
 				}
 			}
 		};
-		panel.setOpaque(true);
-		panel.setBackground(new Color(240, 240, 240));
+//		panel.setOpaque(true);
+//		panel.setBackground(mBackground);
 		panel.setPreferredSize(new Dimension(0, 180));
 		mFrequencyTimer = new Timer(0, event ->
 		{
@@ -589,7 +721,7 @@ public class LogView extends JPanel
 			setCellRenderer((list, value, index, selected, focused) ->
 			{
 				renderer.setText(value);
-				renderer.setSelected(mChecked.contains(value));
+				renderer.setSelected(accepts(value));
 				renderer.setBackground(selected ? list.getSelectionBackground() : list.getBackground());
 				renderer.setForeground(selected ? list.getSelectionForeground() : list.getForeground());
 				return renderer;
@@ -678,6 +810,13 @@ public class LogView extends JPanel
 			String value = mValues.get(aIndex);
 			if (aToggle)
 			{
+				if (mChecked.isEmpty())
+				{
+					for (int i = 0; i < mValues.size(); i++)
+					{
+						mChecked.add(mValues.get(i));
+					}
+				}
 				if (!mChecked.add(value))
 				{
 					mChecked.remove(value);
@@ -703,21 +842,30 @@ public class LogView extends JPanel
 		JPanel details = new JPanel(new BorderLayout(0, 8));
 		details.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 4));
 		details.setPreferredSize(new Dimension(280, 0));
+		details.add(createPaneResizeHandle(details, false), BorderLayout.WEST);
 
 		JPanel fields = new JPanel(new GridLayout(0, 1, 0, 2));
 		mDetailTime = addDetailField(fields, "Time:");
 		mDetailSeverity = addDetailField(fields, "Severity:");
 		mDetailDepth = addDetailField(fields, "Depth:");
 		mDetailTag = addDetailField(fields, "Tag:");
-		details.add(fields, BorderLayout.NORTH);
 
 		mDetailMessage = new JTextArea();
-		mDetailMessage.setEditable(false);
 		mDetailMessage.setLineWrap(true);
 		mDetailMessage.setWrapStyleWord(true);
+//		mDetailMessage.setBackground(mBackground);
 		JScrollPane message = new JScrollPane(mDetailMessage);
-		message.setBorder(BorderFactory.createTitledBorder("Message"));
-		details.add(message, BorderLayout.CENTER);
+		JLabel messageLabel = new JLabel("Message:");
+		messageLabel.setLabelFor(mDetailMessage);
+		JPanel messagePanel = new JPanel(new BorderLayout());
+		messagePanel.add(messageLabel, BorderLayout.NORTH);
+		messagePanel.add(message, BorderLayout.CENTER);
+
+		JPanel content = new JPanel(new BorderLayout());
+		content.add(fields, BorderLayout.NORTH);
+		content.add(messagePanel, BorderLayout.CENTER);
+		details.add(content, BorderLayout.CENTER);
+
 		return details;
 	}
 
@@ -726,7 +874,7 @@ public class LogView extends JPanel
 	{
 		aPanel.add(new JLabel(aLabel));
 		JTextField field = new JTextField();
-		field.setEditable(false);
+//		field.setBackground(mBackground);
 		aPanel.add(field);
 		return field;
 	}
@@ -735,7 +883,7 @@ public class LogView extends JPanel
 	private boolean matchesFilter(LogRow aRow)
 	{
 		int maxDepth = (Integer)mMaxDepthSpinner.getValue();
-		if ((maxDepth != 0 && aRow.getDepth() >= maxDepth)
+		if ((maxDepth != 0 && aRow.getDepth() > maxDepth)
 			|| !mSeverityFilter.accepts(mSeverity[aRow.getSeverity()]) || !mTagFilter.accepts(aRow.getTag()))
 		{
 			return false;
@@ -789,9 +937,10 @@ public class LogView extends JPanel
 	 * Adds a snapshot of a row asynchronously. This method can be called from multiple threads; calls from the same thread retain their
 	 * order. The caller must not modify the row while this method is reading it. Severity must be a valid palette index, depth must be
 	 * nonnegative, and the row, tag and message must not be null. When the retention limit is reached, up to ten oldest rows are discarded
-	 * together. Severity and tag filters match checked values; none checked matches all. Text matching is case-insensitive; a maximum depth
-	 * of zero shows all depths. Hidden selections are retained, and displayed details remain when their row is discarded. The frequency
-	 * graph counts received rows by timestamp and selected severity, regardless of text, tag or depth filters or retention.
+	 * together. Severity and tag filters match checked values; clearing the last checked value selects all. Text matching is
+	 * case-insensitive; a maximum depth of zero shows all depths. Hidden selections are retained, and displayed details remain when their
+	 * row is discarded. The frequency graph counts received rows by timestamp and selected severity, regardless of text, tag or depth
+	 * filters or retention.
 	 */
 	public void add(LogRow aLogRow)
 	{
@@ -820,7 +969,7 @@ public class LogView extends JPanel
 			boolean evicted = false;
 			if (mRows.size() >= mMaxLines)
 			{
-				int count = Math.min(ROW_BATCH_SIZE, mRows.size());
+				int count = Math.min(mRowBatchSize, mRows.size());
 				mRows.subList(0, count).clear();
 				long firstRemaining = mFirstRowNumber + count;
 				int removedVisible = 0;
@@ -867,7 +1016,7 @@ public class LogView extends JPanel
 
 	private int getRowSlots()
 	{
-		return ((mVisibleRows.size() + ROW_BATCH_SIZE - 1) / ROW_BATCH_SIZE) * ROW_BATCH_SIZE;
+		return ((mVisibleRows.size() + mRowBatchSize - 1) / mRowBatchSize) * mRowBatchSize;
 	}
 
 
@@ -977,7 +1126,7 @@ public class LogView extends JPanel
 						g.setStroke(oldStroke);
 					}
 
-					g.setColor(mSeparatorColor);
+					g.setColor(mGridColor);
 					g.drawLine(0, y, w, y);
 				}
 			}

@@ -2,8 +2,10 @@ package org.terifan.logging_console;
 
 import java.awt.Color;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.MediaTracker;
+import java.awt.RenderingHints;
 import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.event.ComponentEvent;
@@ -29,6 +31,7 @@ import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
+import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
@@ -40,6 +43,7 @@ import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import org.terifan.logging_console.LogView.FrequencyHistory;
 
 
 public class LogViewTest
@@ -49,7 +53,7 @@ public class LogViewTest
 		LogView[] views = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(100);
+			views[0] = new LogView().setMaxLines(100);
 			resize(views[0], 85);
 		});
 		LogView view = views[0];
@@ -120,7 +124,7 @@ public class LogViewTest
 		LogView[] concurrentView = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			concurrentView[0] = new LogView(100);
+			concurrentView[0] = new LogView().setMaxLines(100);
 			Thread[] producers = new Thread[4];
 			for (int i = 0; i < producers.length; i++)
 			{
@@ -168,7 +172,13 @@ public class LogViewTest
 		testFilteredScrolling();
 		testDetailsAfterEviction();
 		testFilterLists();
+		testFilterAllSelection();
+		testSectionLabels();
 		testFrequencyHistory();
+		testFrequencyGrid();
+		testFrequencyGridColors();
+		testPaneResizing();
+		testPaneResizeInvalidation();
 		testPaneButtonsAndFrequencyGraph();
 		testFrequencyScaleStability();
 		testResizeKeepsFollowState();
@@ -183,7 +193,7 @@ public class LogViewTest
 		long time = System.currentTimeMillis() - 60_000;
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(100);
+			views[0] = new LogView().setMaxLines(100);
 			LogRow row = new LogRow(time, 2, 3, "original tag", "original message");
 			views[0].add(row);
 			row.mTime = 0;
@@ -211,7 +221,7 @@ public class LogViewTest
 		final int producerCount = 8;
 		final int rowsPerProducer = 100;
 		LogView[] views = new LogView[1];
-		SwingUtilities.invokeAndWait(() -> views[0] = new LogView(producerCount * rowsPerProducer + 10));
+		SwingUtilities.invokeAndWait(() -> views[0] = new LogView().setMaxLines(producerCount * rowsPerProducer + 10));
 		LogView view = views[0];
 		long time = System.currentTimeMillis() - 60_000;
 		CountDownLatch halfway = new CountDownLatch(producerCount);
@@ -302,7 +312,7 @@ public class LogViewTest
 		LogView[] views = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(100);
+			views[0] = new LogView().setMaxLines(100);
 			resize(views[0], 85);
 		});
 		LogView view = views[0];
@@ -390,7 +400,7 @@ public class LogViewTest
 		LogView[] views = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(100);
+			views[0] = new LogView().setMaxLines(100);
 			resize(views[0], 170);
 		});
 		LogView view = views[0];
@@ -431,7 +441,7 @@ public class LogViewTest
 		LogView[] views = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(100);
+			views[0] = new LogView().setMaxLines(100);
 			resize(views[0], 170);
 			for (int i = 0; i < 5; i++)
 			{
@@ -453,7 +463,7 @@ public class LogViewTest
 			click(panel, 3, InputEvent.CTRL_DOWN_MASK);
 			view.copySelection(clipboard);
 		});
-		String time = new SimpleDateFormat("HH:mm:ss.SSS").format(0L);
+		String time = new SimpleDateFormat("HH:mm:ss").format(0L);
 		String separator = System.lineSeparator();
 		check(clipboard.getData(DataFlavor.stringFlavor).equals("1\t" + time + "\tVERBOSE\ttag\t1" + separator + "4\t" + time + "\tERROR\ttag\t4"), "toggle and range selection copy in row order");
 		SwingUtilities.invokeAndWait(() ->
@@ -473,7 +483,7 @@ public class LogViewTest
 				g.dispose();
 			}
 			check((image.getRGB(790, 2 * 17 + 1) & 0xFFFFFF) == 0xDCEBFF, "selected row is highlighted");
-			check((image.getRGB(790, 1 * 17 + 1) & 0xFFFFFF) == 0xFFFFFF, "unselected row is not highlighted");
+			check(image.getRGB(790, 1 * 17 + 1) == panel.getBackground().getRGB(), "unselected row is not highlighted");
 			check((image.getRGB(4, 7) & 0xFFFFFF) == color(view, 0), "debug severity square at row start");
 			check((image.getRGB(4, 24) & 0xFFFFFF) == color(view, 1), "verbose severity square at row start");
 			check((image.getRGB(4, 41) & 0xFFFFFF) == color(view, 2), "selected row severity square at row start");
@@ -518,7 +528,7 @@ public class LogViewTest
 
 	private static boolean hasBlueText(BufferedImage aImage, int aRow, int aStartX, int aEndX)
 	{
-		for (int y = aRow * 17; y < (aRow + 1) * 17; y++)
+		for (int y = aRow * 17 + 1; y < (aRow + 1) * 17; y++)
 		{
 			for (int x = aStartX; x < aEndX; x++)
 			{
@@ -538,7 +548,7 @@ public class LogViewTest
 		LogView[] views = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(10);
+			views[0] = new LogView().setMaxLines(10);
 			views[0].setSize(1000, 400);
 			resize(views[0], 170);
 			views[0].add(new LogRow(0, 0, 0, "Alpha", "start"));
@@ -582,8 +592,8 @@ public class LogViewTest
 				field(view, "mDetailTag", JTextField.class).getText().equals("Beta") &&
 				field(view, "mDetailMessage", JTextArea.class).getText().equals("HTTP failure"),
 				"details show latest selected row");
-			check(!field(view, "mDetailTag", JTextField.class).isEditable() &&
-				!field(view, "mDetailMessage", JTextArea.class).isEditable(), "details are read-only");
+			check(field(view, "mDetailTag", JTextField.class).isEditable() &&
+				field(view, "mDetailMessage", JTextArea.class).isEditable(), "details can be edited");
 			text.setText("aLpHa");
 			checkVisible(view, 0L, 2L);
 			text.setText("iNfO");
@@ -601,7 +611,7 @@ public class LogViewTest
 			views[0].add(new LogRow(0, 4, 0, "Delta", "new"));
 			views[0].add(row(5));
 		});
-		String time = new SimpleDateFormat("HH:mm:ss.SSS").format(0L);
+		String time = new SimpleDateFormat("HH:mm:ss").format(0L);
 		check(clipboard.getData(DataFlavor.stringFlavor).equals("0\t" + time + "\tDEBUG\tAlpha\tstart" + System.lineSeparator() +
 			"1\t" + time + "\tERROR\tBeta\t    HTTP failure"), "copy retains hidden selections");
 		SwingUtilities.invokeAndWait(() ->
@@ -633,7 +643,7 @@ public class LogViewTest
 				field(view, "mDetailMessage", JTextArea.class).getText().equals("HTTP failure"),
 				"details remain after selected row eviction");
 			field(view, "mTextFilter", JTextField.class).setText("");
-			selectFilter(field(view, "mSeverityFilter", JList.class), "ERROR", true);
+			selectFilter(field(view, "mSeverityFilter", JList.class), "DEBUG", false);
 			checkVisible(view, 10L);
 			click(logPanel(view), 0, 0);
 			check(field(view, "mDetailMessage", JTextArea.class).getText().equals("10"), "a new selection replaces preserved details");
@@ -646,7 +656,7 @@ public class LogViewTest
 		LogView[] views = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(20);
+			views[0] = new LogView().setMaxLines(20);
 			resize(views[0], 340);
 			for (int i = 0; i < 20; i++)
 			{
@@ -670,7 +680,7 @@ public class LogViewTest
 			click(logPanel(view), 5, 0);
 			check(field(view, "mDetailMessage", JTextArea.class).getText().equals("15"), "remaining row can replace preserved details");
 		});
-		String time = new SimpleDateFormat("HH:mm:ss.SSS").format(0L);
+		String time = new SimpleDateFormat("HH:mm:ss").format(0L);
 		check(clipboard.getData(DataFlavor.stringFlavor).equals("15\t" + time + "\tDEBUG\ttag\t15"), "evicted rows are still removed from selection");
 	}
 
@@ -680,7 +690,7 @@ public class LogViewTest
 		LogView[] views = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(30);
+			views[0] = new LogView().setMaxLines(30);
 			resize(views[0], 85);
 			for (int i = 0; i < 30; i++)
 			{
@@ -714,7 +724,7 @@ public class LogViewTest
 		LogView[] views = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(10);
+			views[0] = new LogView().setMaxLines(10);
 			views[0].setSize(1000, 400);
 			resize(views[0], 170);
 			views[0].add(new LogRow(0, 0, 0, "Alpha", "first"));
@@ -729,6 +739,8 @@ public class LogViewTest
 			JList<?> tags = field(view, "mTagFilter", JList.class);
 			check(listValues(severity).equals(Arrays.asList("DEBUG", "VERBOSE", "INFO", "WARN", "ERROR", "SEVERE", "FATAL")), "severity order");
 			check(listValues(tags).equals(Arrays.asList("Alpha", "Beta", "Gamma")), "tags are unique and sorted");
+			checkAllChecked(severity);
+			checkAllChecked(tags);
 			selectFilter(severity, "ERROR", false);
 			checkVisible(view, 1L, 3L);
 			check(isChecked(severity, 4), "name selects only that severity");
@@ -738,12 +750,20 @@ public class LogViewTest
 			checkVisible(view, 2L);
 			selectFilter(severity, "INFO", true);
 			checkVisible(view, 0L, 1L, 2L, 3L);
+			checkAllChecked(severity);
 			severity.setSelectedIndex(6);
 			severity.getActionMap().get("toggleFilter").actionPerformed(new java.awt.event.ActionEvent(severity, 0, ""));
+			checkVisible(view, 0L, 1L, 2L, 3L);
+			check(!isChecked(severity, 6), "space unchecks one severity from all");
+			severity.getActionMap().get("onlyFilter").actionPerformed(new java.awt.event.ActionEvent(severity, 0, ""));
 			checkVisible(view);
 			severity.getActionMap().get("toggleFilter").actionPerformed(new java.awt.event.ActionEvent(severity, 0, ""));
 			checkVisible(view, 0L, 1L, 2L, 3L);
+			checkAllChecked(severity);
 			selectFilter(tags, "Alpha", true);
+			checkVisible(view, 1L, 3L);
+			check(!isChecked(tags, 0), "checkbox unchecks one tag from all");
+			selectFilter(tags, "Alpha", false);
 			checkVisible(view, 0L, 2L);
 			selectFilter(tags, "Beta", true);
 			checkVisible(view, 0L, 1L, 2L);
@@ -751,6 +771,7 @@ public class LogViewTest
 			checkVisible(view, 3L);
 			selectFilter(tags, "Gamma", true);
 			checkVisible(view, 0L, 1L, 2L, 3L);
+			checkAllChecked(tags);
 			selectFilter(severity, "DEBUG", false);
 			selectFilter(severity, "INFO", true);
 			selectFilter(tags, "Alpha", false);
@@ -780,7 +801,9 @@ public class LogViewTest
 			leftPane.doLayout();
 			JPanel content = (JPanel)((java.awt.BorderLayout)leftPane.getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
 			content.doLayout();
-			JScrollPane scroll = (JScrollPane)((java.awt.BorderLayout)content.getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
+			JPanel tagsPanel = (JPanel)((java.awt.BorderLayout)content.getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
+			tagsPanel.doLayout();
+			JScrollPane scroll = (JScrollPane)SwingUtilities.getAncestorOfClass(JScrollPane.class, tags);
 			scroll.doLayout();
 			check(scroll.getViewport().getView() == tags && tags.getPreferredSize().height > scroll.getViewport().getHeight(), "long tag list is scrollable");
 			checkVisible(view);
@@ -790,28 +813,310 @@ public class LogViewTest
 	}
 
 
+	private static void testFilterAllSelection() throws Exception
+	{
+		LogView[] views = new LogView[1];
+		SwingUtilities.invokeAndWait(() ->
+		{
+			views[0] = new LogView().setMaxLines(20);
+			views[0].add(new LogRow(0, 0, 0, "Alpha", "first"));
+			views[0].add(new LogRow(0, 0, 0, "Beta", "second"));
+		});
+		LogView view = views[0];
+		SwingUtilities.invokeAndWait(() ->
+		{
+			JList<?> tags = field(view, "mTagFilter", JList.class);
+			checkAllChecked(tags);
+			selectFilter(tags, "Alpha", false);
+			view.add(new LogRow(0, 0, 0, "Gamma", "excluded"));
+		});
+		SwingUtilities.invokeAndWait(() ->
+		{
+			JList<?> tags = field(view, "mTagFilter", JList.class);
+			check(!isChecked(tags, 2), "new tags remain unchecked when a subset is selected");
+			checkVisible(view, 0L);
+			selectFilter(tags, "Alpha", true);
+			checkAllChecked(tags);
+			view.add(new LogRow(0, 0, 0, "Delta", "included"));
+		});
+		SwingUtilities.invokeAndWait(() ->
+		{
+			JList<?> tags = field(view, "mTagFilter", JList.class);
+			checkAllChecked(tags);
+			checkVisible(view, 0L, 1L, 2L, 3L);
+		});
+	}
+
+
+	private static void checkAllChecked(JList<?> aList)
+	{
+		for (int i = 0; i < aList.getModel().getSize(); i++)
+		{
+			check(isChecked(aList, i), "all filter values are checked");
+		}
+	}
+
+
+	private static void testSectionLabels() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			LogView view = new LogView();
+			checkSectionLabel(field(view, "mTagFilter", JList.class), "Tags:");
+			checkSectionLabel(field(view, "mDetailMessage", JTextArea.class), "Message:");
+		});
+	}
+
+
+	private static void checkSectionLabel(JComponent aComponent, String aText)
+	{
+		JScrollPane scroll = (JScrollPane)SwingUtilities.getAncestorOfClass(JScrollPane.class, aComponent);
+		JPanel section = (JPanel)scroll.getParent();
+		JLabel label = (JLabel)((java.awt.BorderLayout)section.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
+		check(label.getText().equals(aText) && label.getLabelFor() == aComponent, "section label identifies its control");
+		check(!(scroll.getBorder() instanceof javax.swing.border.TitledBorder), "section uses a normal scroll pane border");
+	}
+
+
 	private static void testFrequencyHistory()
 	{
-		LogView.FrequencyHistory history = new LogView.FrequencyHistory(7);
+		LogView lw = new LogView().setMaxLines(100);
+		FrequencyHistory history = lw.new FrequencyHistory(7);
 		long now = 10_000_000L;
-		long start = now - 120 * 60_000L;
+		long start = (Math.floorDiv(now, 60_000L) - 239) * 60_000L;
 		history.add(start - 1, 0, now);
 		history.add(start, 0, now);
-		history.add(start + 19_999, 1, now);
-		history.add(start + 20_000, 2, now);
+		history.add(start + 59_999, 1, now);
+		history.add(start + 60_000, 2, now);
 		history.add(now - 1, 4, now);
 		history.add(now, 4, now);
 		history.add(now + 1000, 3, now);
 		long[][] counts = history.counts(now);
-		check(counts.length == 121 && counts[0][0] == 1 && counts[0][1] == 1 && counts[1][2] == 1, "exact two-hour and fixed minute boundaries");
-		check(counts[120][4] == 2 && counts[120][3] == 0 && total(counts) == 5, "latest bucket excludes future rows");
-		check(history.counts(now + 1000)[120][3] == 1, "future timestamp becomes visible when reached");
-		check(total(history.counts(now + 60_001)) == 3, "old events expire from the rolling window");
+		check(counts.length == 240 && counts[0][0] == 1 && counts[0][1] == 1 && counts[1][2] == 1, "four-hour history uses fixed minute boundaries");
+		check(counts[239][4] == 2 && counts[239][3] == 0 && total(counts) == 5, "latest bucket excludes future rows");
+		check(history.counts(now + 1000)[239][3] == 1, "future timestamp becomes visible when reached");
+		check(total(history.counts(now + 60_001)) == 4, "old events expire from the rolling window");
 
-		LogView.FrequencyHistory stable = new LogView.FrequencyHistory(7);
+		FrequencyHistory stable = lw.new FrequencyHistory(7);
 		stable.add(now - 45_000, 0, now);
 		stable.add(now - 50_000, 0, now);
-		check(stable.counts(now)[119][0] == 2 && stable.counts(now + 12_000)[119][0] == 2, "bucket counts remain stable between minute boundaries");
+		check(stable.counts(now)[238][0] == 2 && stable.counts(now + 12_000)[238][0] == 2, "bucket counts remain stable between minute boundaries");
+	}
+
+
+	private static void testFrequencyGrid() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			for (int count : new int[]{0, 1, 2, 5})
+			{
+				LogView view = new LogView().setMaxLines(10);
+				LogView.FrequencyHistory history = field(view, "mFrequencyHistory", LogView.FrequencyHistory.class);
+				long now = System.currentTimeMillis();
+				for (int i = 0; i < count; i++)
+				{
+					history.add(now, 1, now);
+				}
+				JPanel graph = field(view, "mFrequencyPanel", JPanel.class);
+				graph.setSize(1000, 200);
+				BufferedImage image = paintGraph(graph);
+				int lineHeight = graph.getFontMetrics(graph.getFont()).getHeight();
+				int bottom = graph.getHeight() - lineHeight - 4;
+				int middle = bottom - (bottom - 8) / 2;
+				BufferedImage expected = new BufferedImage(1000, 200, BufferedImage.TYPE_INT_RGB);
+				Graphics graphics = expected.getGraphics();
+				try
+				{
+					((Graphics2D)graphics).setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+					graphics.setColor(graph.getBackground());
+					graphics.fillRect(0, 0, expected.getWidth(), expected.getHeight());
+					graphics.setColor(view.getForeground());
+					graphics.setFont(graph.getFont());
+					if (count > 0)
+					{
+						String label = count == 1 ? "0.5" : count == 2 ? "1" : "2.5";
+						graphics.drawString(label, 2, middle + (graphics.getFontMetrics().getAscent() - graphics.getFontMetrics().getDescent()) / 2);
+					}
+				}
+				finally
+				{
+					graphics.dispose();
+				}
+				for (int y = middle - lineHeight / 2; y <= middle + lineHeight / 2; y++)
+				{
+					for (int x = 0; x < 32; x++)
+					{
+						check(image.getRGB(x, y) == expected.getRGB(x, y), "frequency midpoint label is accurate");
+					}
+				}
+				int background = graph.getBackground().getRGB();
+				int horizontalDots = 0;
+				int verticalDots = 0;
+				for (int i = 0; i < 20; i++)
+				{
+					horizontalDots += image.getRGB(100 + i, middle) == background ? 0 : 1;
+					verticalDots += image.getRGB(272, 30 + i) == background ? 0 : 1;
+				}
+				check(horizontalDots > 0 && horizontalDots < 20, "frequency horizontal grid is dotted");
+				check(verticalDots > 0 && verticalDots < 20, "frequency vertical grid is dotted");
+			}
+		});
+	}
+
+
+	private static void testFrequencyGridColors() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			LogView view = new LogView().setMaxLines(10);
+			JPanel graph = field(view, "mFrequencyPanel", JPanel.class);
+			graph.setSize(1000, 200);
+			Color[] backgrounds = {new Color(200, 150, 100), new Color(10, 30, 50), new Color(10, 30, 50)};
+			Color[] foregrounds = {new Color(100, 50, 0), new Color(100, 50, 0), new Color(110, 130, 150)};
+			Color[] gridColors = {new Color(180, 130, 80), new Color(28, 34, 40), new Color(30, 50, 70)};
+			for (int i = 0; i < backgrounds.length; i++)
+			{
+				view.setBackground(backgrounds[i]);
+				view.setForeground(foregrounds[i]);
+				JPanel log = logPanel(view);
+				log.setSize(800, 85);
+				BufferedImage logImage = new BufferedImage(800, 85, BufferedImage.TYPE_INT_RGB);
+				Graphics logGraphics = logImage.getGraphics();
+				try
+				{
+					log.paint(logGraphics);
+				}
+				finally
+				{
+					logGraphics.dispose();
+				}
+				check(logImage.getRGB(100, 1) == backgrounds[i].getRGB(), "log uses the updated background");
+				check(logImage.getRGB(100, 17) == gridColors[i].getRGB(), "log separators use the updated grid color");
+				check(logImage.getRGB(0, 10) == gridColors[i].getRGB(), "log border uses the updated grid color");
+				check(graph.getBackground().equals(backgrounds[i]), "frequency graph uses the updated background");
+				BufferedImage image = paintGraph(graph);
+				int bottom = graph.getHeight() - graph.getFontMetrics(graph.getFont()).getHeight() - 4;
+				int middle = bottom - (bottom - 8) / 2;
+				int horizontalDots = 0;
+				int verticalDots = 0;
+				for (int j = 0; j < 20; j++)
+				{
+					int horizontal = image.getRGB(100 + j, middle);
+					int vertical = image.getRGB(272, 30 + j);
+					check(horizontal == backgrounds[i].getRGB() || horizontal == gridColors[i].getRGB(), "horizontal grid uses the blended color");
+					check(vertical == backgrounds[i].getRGB() || vertical == gridColors[i].getRGB(), "vertical grid uses the blended color");
+					horizontalDots += horizontal == gridColors[i].getRGB() ? 1 : 0;
+					verticalDots += vertical == gridColors[i].getRGB() ? 1 : 0;
+					check(image.getRGB(100 + j, bottom) == gridColors[i].getRGB(), "frequency baseline uses the blended color");
+				}
+				check(horizontalDots > 0 && verticalDots > 0, "blended grid lines are visible");
+			}
+		});
+	}
+
+
+	private static void testPaneResizing() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			LogView view = new LogView().setMaxLines(10);
+			view.setSize(1100, 400);
+			JPanel left = (JPanel)view.getComponent(2);
+			JPanel toolbar = (JPanel)((java.awt.BorderLayout)left.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
+			JToggleButton filtersButton = (JToggleButton)toolbar.getComponent(0);
+			JToggleButton detailsButton = (JToggleButton)toolbar.getComponent(2);
+			JPanel details = field(view, "mDetailsPanel", JPanel.class);
+			detailsButton.doClick();
+			layoutPanes(view, left, details);
+
+			JComponent leftHandle = (JComponent)((java.awt.BorderLayout)left.getLayout()).getLayoutComponent(java.awt.BorderLayout.EAST);
+			JComponent rightHandle = (JComponent)((java.awt.BorderLayout)details.getLayout()).getLayoutComponent(java.awt.BorderLayout.WEST);
+			dragHandle(leftHandle, 100);
+			layoutPanes(view, left, details);
+			check(left.getWidth() == 320, "filter pane resizes by dragging");
+			dragHandle(rightHandle, -80);
+			layoutPanes(view, left, details);
+			check(details.getWidth() == 360, "details pane resizes by dragging");
+
+			filtersButton.doClick();
+			layoutPanes(view, left, details);
+			check(!leftHandle.isVisible() && left.getWidth() < 320, "collapsed filters hide the resize handle");
+			filtersButton.doClick();
+			detailsButton.doClick();
+			detailsButton.doClick();
+			layoutPanes(view, left, details);
+			check(leftHandle.isVisible() && left.getWidth() == 320 && details.getWidth() == 360, "pane widths survive collapse and reopen");
+
+			dragHandle(rightHandle, 2000);
+			layoutPanes(view, left, details);
+			check(details.getWidth() == 80, "details pane has a minimum width");
+			dragHandle(rightHandle, -2000);
+			layoutPanes(view, left, details);
+			check(((JPanel)view.getComponent(0)).getWidth() >= 80, "pane resizing preserves space for the log");
+			dragHandle(leftHandle, -2000);
+			layoutPanes(view, left, details);
+			check(left.getWidth() == 80, "filter pane has a minimum width");
+		});
+	}
+
+
+	private static void testPaneResizeInvalidation() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			JPanel host = new JPanel(new java.awt.BorderLayout());
+			LogView view = new LogView().setMaxLines(10);
+			host.add(view);
+			host.setSize(1100, 400);
+			host.addNotify();
+			try
+			{
+				JPanel left = (JPanel)view.getComponent(2);
+				JPanel toolbar = (JPanel)((java.awt.BorderLayout)left.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
+				((JToggleButton)toolbar.getComponent(2)).doClick();
+				host.validate();
+				JPanel right = (JPanel)view.getComponent(1);
+				JPanel details = field(view, "mDetailsPanel", JPanel.class);
+				JComponent leftHandle = (JComponent)((java.awt.BorderLayout)left.getLayout()).getLayoutComponent(java.awt.BorderLayout.EAST);
+				JComponent handle = (JComponent)((java.awt.BorderLayout)details.getLayout()).getLayoutComponent(java.awt.BorderLayout.WEST);
+				dragHandle(leftHandle, 100);
+				host.validate();
+				check(left.getWidth() == 320, "validated filter pane reflects the resized width");
+				dragHandle(leftHandle, -40);
+				host.validate();
+				check(left.getWidth() == 280, "filter pane can be resized repeatedly");
+				int originalWidth = right.getPreferredSize().width;
+				dragHandle(handle, -80);
+				check(right.getPreferredSize().width == originalWidth + 80, "resizing invalidates the enclosing pane's preferred size");
+				host.validate();
+				check(details.getWidth() == 360, "validated details pane reflects the resized width");
+				dragHandle(handle, 40);
+				host.validate();
+				check(details.getWidth() == 320, "details pane can be resized repeatedly");
+			}
+			finally
+			{
+				host.removeNotify();
+			}
+		});
+	}
+
+
+	private static void layoutPanes(LogView aView, JPanel aLeft, JPanel aDetails)
+	{
+		aView.doLayout();
+		aLeft.doLayout();
+		((JPanel)aView.getComponent(1)).doLayout();
+		aDetails.doLayout();
+	}
+
+
+	private static void dragHandle(JComponent aHandle, int aDelta)
+	{
+		long now = System.currentTimeMillis();
+		aHandle.dispatchEvent(new MouseEvent(aHandle, MouseEvent.MOUSE_PRESSED, now, InputEvent.BUTTON1_DOWN_MASK, 3, 10, 3, 10, 1, false, MouseEvent.BUTTON1));
+		aHandle.dispatchEvent(new MouseEvent(aHandle, MouseEvent.MOUSE_DRAGGED, now, InputEvent.BUTTON1_DOWN_MASK, 3 + aDelta, 10, 3 + aDelta, 10, 0, false, MouseEvent.NOBUTTON));
+		aHandle.dispatchEvent(new MouseEvent(aHandle, MouseEvent.MOUSE_RELEASED, now, 0, 3 + aDelta, 10, 3 + aDelta, 10, 1, false, MouseEvent.BUTTON1));
 	}
 
 
@@ -821,7 +1126,7 @@ public class LogViewTest
 		long time = System.currentTimeMillis() - 5000;
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(10);
+			views[0] = new LogView().setMaxLines(10);
 			views[0].setSize(1200, 500);
 			field(views[0], "mTextFilter", JTextField.class).setText("no match");
 			for (int i = 0; i < 25; i++)
@@ -886,8 +1191,8 @@ public class LogViewTest
 				}
 				check(hasLabel, "frequency axis has intermediate time labels");
 			}
-			int recentX = graphBarX(time, System.currentTimeMillis());
-			int olderX = graphBarX(time - 70_000, System.currentTimeMillis());
+			int recentX = graphBarX(view, time, System.currentTimeMillis());
+			int olderX = graphBarX(view, time - 70_000, System.currentTimeMillis());
 			int verboseColor = color(view, 1);
 			int infoColor = color(view, 2);
 			boolean verbose = false;
@@ -938,15 +1243,12 @@ public class LogViewTest
 	}
 
 
-	private static int graphBarX(long aTime, long aNow)
+	private static int graphBarX(LogView aView, long aTime, long aNow)
 	{
-		long window = 120 * 60_000L;
-		long start = aNow - window;
-		long minute = Math.floorDiv(aTime, 60_000L) * 60_000L;
-		long from = Math.max(start, minute);
-		long to = Math.min(aNow, minute + 60_000L);
-		int x1 = Math.min(32 + (int)((from - start) * 960 / window), 991);
-		int x2 = Math.max(x1 + 1, 32 + (int)((to - start) * 960 / window));
+		long firstMinute = Math.floorDiv(aNow, 60_000L) - aView.mFrequencyMinutes + 1;
+		int index = (int)(Math.floorDiv(aTime, 60_000L) - firstMinute);
+		int x1 = 32 + index * 960 / aView.mFrequencyMinutes;
+		int x2 = 32 + (index + 1) * 960 / aView.mFrequencyMinutes;
 		return x1 + (Math.max(1, x2 - x1 - 1) - 1) / 2;
 	}
 
@@ -958,7 +1260,7 @@ public class LogViewTest
 		long older = recent - 70_000;
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(10);
+			views[0] = new LogView().setMaxLines(10);
 			for (int i = 0; i < 25; i++)
 			{
 				views[0].add(new LogRow(recent, 1, 0, "tag", "recent"));
@@ -976,7 +1278,7 @@ public class LogViewTest
 			graph.setVisible(true);
 			graph.setSize(1000, 200);
 			BufferedImage image = paintGraph(graph);
-			before[0] = countGraphColor(image, graphBarX(older, System.currentTimeMillis()), color(view, 1));
+			before[0] = countGraphColor(image, graphBarX(view, older, System.currentTimeMillis()), color(view, 1));
 			check(before[0] > 0, "older bar is visible");
 			view.add(new LogRow(recent, 1, 0, "tag", "recent"));
 		});
@@ -984,7 +1286,7 @@ public class LogViewTest
 		{
 			JPanel graph = field(view, "mFrequencyPanel", JPanel.class);
 			BufferedImage image = paintGraph(graph);
-			int after = countGraphColor(image, graphBarX(older, System.currentTimeMillis()), color(view, 1));
+			int after = countGraphColor(image, graphBarX(view, older, System.currentTimeMillis()), color(view, 1));
 			check(after == before[0], "minor peak changes do not rescale unchanged bars");
 		});
 	}
@@ -1062,7 +1364,7 @@ public class LogViewTest
 		LogView[] views = new LogView[1];
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(100);
+			views[0] = new LogView().setMaxLines(100);
 			resize(views[0], 170);
 			for (int i = 0; i < 50; i++)
 			{
@@ -1088,7 +1390,7 @@ public class LogViewTest
 		long time = System.currentTimeMillis() - 5000;
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(20);
+			views[0] = new LogView().setMaxLines(20);
 			views[0].setSize(1000, 600);
 			resize(views[0], 170);
 			views[0].add(new LogRow(time, 2, 0, "Alpha", "alpha zero"));
@@ -1143,7 +1445,7 @@ public class LogViewTest
 			view.add(new LogRow(time, 4, 2, "Alpha", "hidden"));
 			view.add(new LogRow(time, 4, 1, "Alpha", "visible"));
 		});
-		String formatted = new SimpleDateFormat("HH:mm:ss.SSS").format(time);
+		String formatted = new SimpleDateFormat("HH:mm:ss").format(time);
 		check(clipboard.getData(DataFlavor.stringFlavor).equals("3\t" + formatted + "\tERROR\tBeta\t            beta three"),
 			"copy retains a depth-filtered selection");
 		SwingUtilities.invokeAndWait(() ->
@@ -1163,7 +1465,7 @@ public class LogViewTest
 		long timestamp = 1_700_000_123_456L;
 		SwingUtilities.invokeAndWait(() ->
 		{
-			views[0] = new LogView(10);
+			views[0] = new LogView().setMaxLines(10);
 			views[0].mDateFormat.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
 			resize(views[0], 170);
 			views[0].add(new LogRow(timestamp, 4, 0, "tag", "message"));
@@ -1182,14 +1484,14 @@ public class LogViewTest
 			JCheckBoxMenuItem date = (JCheckBoxMenuItem)menu.getComponent(0);
 			JCheckBoxMenuItem milliseconds = (JCheckBoxMenuItem)menu.getComponent(1);
 			check(date.getText().equals("Show date") && milliseconds.getText().equals("Show milliseconds") &&
-				!date.isSelected() && milliseconds.isSelected(), "options preserve the existing default format");
-			checkTimestamp(view, clipboard, timestamp, "HH:mm:ss.SSS");
-			milliseconds.doClick();
+				!date.isSelected() && !milliseconds.isSelected(), "options preserve the existing default format");
 			checkTimestamp(view, clipboard, timestamp, "HH:mm:ss");
-			date.doClick();
-			checkTimestamp(view, clipboard, timestamp, "yyyy-MM-dd HH:mm:ss");
 			milliseconds.doClick();
+			checkTimestamp(view, clipboard, timestamp, "HH:mm:ss.SSS");
+			date.doClick();
 			checkTimestamp(view, clipboard, timestamp, "yyyy-MM-dd HH:mm:ss.SSS");
+			milliseconds.doClick();
+			checkTimestamp(view, clipboard, timestamp, "yyyy-MM-dd HH:mm:ss");
 
 			JPanel panel = logPanel(view);
 			view.setForeground(Color.BLUE);
@@ -1203,13 +1505,13 @@ public class LogViewTest
 			{
 				g.dispose();
 			}
-			String formatted = timestamp(timestamp, "yyyy-MM-dd HH:mm:ss.SSS");
+			String formatted = timestamp(timestamp, "yyyy-MM-dd HH:mm:ss");
 			int timeEnd = 14 + panel.getFontMetrics(panel.getFont()).stringWidth(formatted);
 			check(!hasBlueText(image, 0, timeEnd + 2, timeEnd + 7) && hasBlueText(image, 0, timeEnd + 8, timeEnd + 100),
 				"date text does not overlap the severity column");
 
 			date.doClick();
-			checkTimestamp(view, clipboard, timestamp, "HH:mm:ss.SSS");
+			checkTimestamp(view, clipboard, timestamp, "HH:mm:ss");
 			date.doClick();
 			for (int i = 1; i <= 10; i++)
 			{
@@ -1222,7 +1524,7 @@ public class LogViewTest
 			JPanel toolbar = (JPanel)((java.awt.BorderLayout)pane.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
 			JPopupMenu menu = ((JButton)toolbar.getComponent(3)).getComponentPopupMenu();
 			((JCheckBoxMenuItem)menu.getComponent(1)).doClick();
-			check(field(view, "mDetailTime", JTextField.class).getText().equals(timestamp(timestamp, "yyyy-MM-dd HH:mm:ss")),
+			check(field(view, "mDetailTime", JTextField.class).getText().equals(timestamp(timestamp, "yyyy-MM-dd HH:mm:ss.SSS")),
 				"timestamp options update details after row eviction");
 		});
 	}
