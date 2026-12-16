@@ -86,10 +86,8 @@ public class LogView extends JPanel
 
 	private transient Stroke mLineStroke;
 
-//	protected Color mBackground = new Color(240, 240, 240);
-//	protected Color mSeparatorColor = new Color(245, 245, 245);
 	protected Color mStrokeColor = new Color(128, 128, 128);
-	protected Color mSelectionColor = new Color(0xDCEBFF);
+	protected Color mSelectionColor;
 	protected DateFormat mDateFormat = new SimpleDateFormat("HH:mm:ss");
 	protected Color[] mSeverityColors =
 	{
@@ -177,14 +175,21 @@ public class LogView extends JPanel
 		mFrequencyPanel = createFrequencyPanel();
 		mFrequencyPanel.setVisible(false);
 		logArea.add(mFrequencyPanel, BorderLayout.NORTH);
+		logArea.add(mScrollBar, BorderLayout.EAST);
 		super.add(logArea, BorderLayout.CENTER);
 		JPanel rightPanel = new JPanel(new BorderLayout());
-		rightPanel.add(mScrollBar, BorderLayout.WEST);
 		mDetailsPanel = createDetailsPanel();
 		mDetailsPanel.setVisible(false);
 		rightPanel.add(mDetailsPanel, BorderLayout.CENTER);
 		super.add(rightPanel, BorderLayout.EAST);
 		super.add(createFilterPane(), BorderLayout.WEST);
+		mSelectionColor = mSeverityFilter.getSelectionBackground();
+		mSeverityFilter.addPropertyChangeListener("selectionBackground", event ->
+		{
+			mSelectionColor = mSeverityFilter.getSelectionBackground();
+			mLogPanel.repaint();
+		});
+		mSeverityFilter.addPropertyChangeListener("selectionForeground", event -> mLogPanel.repaint());
 		updateColors();
 
 		getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK), "copyRows");
@@ -377,7 +382,7 @@ public class LogView extends JPanel
 				{
 					int x = SwingUtilities.convertPoint(handle, aEvent.getPoint(), LogView.this).x;
 					int requested = mStartWidth + (aLeft ? x - mStartX : mStartX - x);
-					int available = Math.max(0, aPane.getWidth() + mLogPanel.getParent().getWidth() - 80);
+					int available = Math.max(0, aPane.getWidth() + mLogPanel.getWidth() - 80);
 					int width = Math.max(Math.min(80, available), Math.min(available, requested));
 					aPane.setPreferredSize(new Dimension(width, aPane.getPreferredSize().height));
 					if (aLeft)
@@ -1097,7 +1102,8 @@ public class LogView extends JPanel
 					{
 						long rowNumber = mVisibleRows.get(rowIndex);
 						LogRow row = mRows.get((int)(rowNumber - mFirstRowNumber));
-						if (mSelectedRows.contains(rowNumber))
+						boolean selected = mSelectedRows.contains(rowNumber);
+						if (selected)
 						{
 							g.setColor(mSelectionColor);
 							g.fillRect(0, y - mRowHeight, w, mRowHeight);
@@ -1106,7 +1112,7 @@ public class LogView extends JPanel
 						g.setColor(mSeverityColors[row.getSeverity()]);
 						g.fillRect(4, y - mRowHeight, 6, mRowHeight - 1);
 
-						g.setColor(LogView.this.getForeground());
+						g.setColor(selected ? mSeverityFilter.getSelectionForeground() : LogView.this.getForeground());
 						g.drawString(mDateFormat.format(row.getTime()), timeX, y - 4);
 						g.drawString(mSeverity[row.getSeverity()], timeX + timeWidth, y - 4);
 						int tagX = timeX + timeWidth + mTypeWidth;

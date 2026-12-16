@@ -179,6 +179,7 @@ public class LogViewTest
 		testFrequencyGridColors();
 		testPaneResizing();
 		testPaneResizeInvalidation();
+		testScrollbarLayout();
 		testPaneButtonsAndFrequencyGraph();
 		testFrequencyScaleStability();
 		testResizeKeepsFollowState();
@@ -482,15 +483,36 @@ public class LogViewTest
 			{
 				g.dispose();
 			}
-			check((image.getRGB(790, 2 * 17 + 1) & 0xFFFFFF) == 0xDCEBFF, "selected row is highlighted");
+			JList<?> severity = field(view, "mSeverityFilter", JList.class);
+			check(image.getRGB(790, 2 * 17 + 1) == severity.getSelectionBackground().getRGB(), "selected row matches list selection color");
 			check(image.getRGB(790, 1 * 17 + 1) == panel.getBackground().getRGB(), "unselected row is not highlighted");
 			check((image.getRGB(4, 7) & 0xFFFFFF) == color(view, 0), "debug severity square at row start");
 			check((image.getRGB(4, 24) & 0xFFFFFF) == color(view, 1), "verbose severity square at row start");
 			check((image.getRGB(4, 41) & 0xFFFFFF) == color(view, 2), "selected row severity square at row start");
 			check(hasBlueText(image, 0, 14, 104) && hasBlueText(image, 0, 104, 204) &&
-				hasBlueText(image, 0, 204, 454) && hasBlueText(image, 0, 454, 800) &&
-				hasBlueText(image, 2, 104, 204),
-				"all row text uses the component foreground");
+				hasBlueText(image, 0, 204, 454) && hasBlueText(image, 0, 454, 800),
+				"unselected row text uses the component foreground");
+			severity.setSelectionBackground(new javax.swing.plaf.ColorUIResource(60, 60, 60));
+			severity.setSelectionForeground(new javax.swing.plaf.ColorUIResource(255, 0, 0));
+			g = image.getGraphics();
+			try
+			{
+				panel.paint(g);
+				check(image.getRGB(790, 2 * 17 + 1) == severity.getSelectionBackground().getRGB(), "selected row follows list color changes");
+				check(hasDominantText(image, 2, 14, 104, 16) && hasDominantText(image, 2, 104, 204, 16) &&
+					hasDominantText(image, 2, 204, 454, 16) && hasDominantText(image, 2, 454, 800, 16),
+					"all selected row text uses the list selection foreground");
+				severity.setSelectionForeground(new javax.swing.plaf.ColorUIResource(0, 255, 0));
+				panel.paint(g);
+				check(hasDominantText(image, 2, 104, 204, 8), "selected row text follows selection foreground changes");
+				severity.updateUI();
+				panel.paint(g);
+				check(image.getRGB(790, 2 * 17 + 1) == severity.getSelectionBackground().getRGB(), "selected row follows look and feel updates");
+			}
+			finally
+			{
+				g.dispose();
+			}
 			view.copySelection(clipboard);
 		});
 		check(clipboard.getData(DataFlavor.stringFlavor).equals("2\t" + time + "\tINFO\ttag\t    2" + separator + "3\t" + time + "\tWARN\ttag\t3"), "shift range and indentation");
@@ -543,6 +565,24 @@ public class LogViewTest
 	}
 
 
+	private static boolean hasDominantText(BufferedImage aImage, int aRow, int aStartX, int aEndX, int aShift)
+	{
+		for (int y = aRow * 17 + 1; y < (aRow + 1) * 17; y++)
+		{
+			for (int x = aStartX; x < aEndX; x++)
+			{
+				int rgb = aImage.getRGB(x, y);
+				int dominant = (rgb >> aShift) & 255;
+				if (dominant - (rgb & 255) > 50 && dominant - ((rgb >> (aShift == 16 ? 8 : 16)) & 255) > 50)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+
 	private static void testFiltersAndDetails() throws Exception
 	{
 		LogView[] views = new LogView[1];
@@ -577,11 +617,14 @@ public class LogViewTest
 			toolbar.doLayout();
 			content.doLayout();
 			controls.doLayout();
+			((JPanel)view.getComponent(0)).doLayout();
 			((JPanel)view.getComponent(1)).doLayout();
 			details.doLayout();
 			check(leftPane.getX() == 0 && toolbar.getY() < content.getY(), "controls are arranged in the left pane");
 			check(severity.getY() > text.getY() && severity.getHeight() >= severity.getPreferredSize().height, "severity options are expanded below the text filter");
-			check(details.getWidth() > 0 && details.getX() > 0, "details pane is laid out to the right of the scrollbar");
+			check(details.getWidth() > 0 &&
+				SwingUtilities.convertPoint(details, 0, 0, view).x >= SwingUtilities.convertPoint(scrollBar(view), scrollBar(view).getWidth(), 0, view).x,
+				"details pane is laid out to the right of the scrollbar");
 			JPanel fields = (JPanel)field(view, "mDetailTag", JTextField.class).getParent();
 			fields.doLayout();
 			check(field(view, "mDetailTag", JTextField.class).getY() > field(view, "mDetailTime", JTextField.class).getY(), "details fields are vertical");
@@ -1052,7 +1095,7 @@ public class LogViewTest
 			check(details.getWidth() == 80, "details pane has a minimum width");
 			dragHandle(rightHandle, -2000);
 			layoutPanes(view, left, details);
-			check(((JPanel)view.getComponent(0)).getWidth() >= 80, "pane resizing preserves space for the log");
+			check(logPanel(view).getWidth() >= 80, "pane resizing preserves space for the log");
 			dragHandle(leftHandle, -2000);
 			layoutPanes(view, left, details);
 			check(left.getWidth() == 80, "filter pane has a minimum width");
@@ -1106,8 +1149,44 @@ public class LogViewTest
 	{
 		aView.doLayout();
 		aLeft.doLayout();
+		((JPanel)aView.getComponent(0)).doLayout();
 		((JPanel)aView.getComponent(1)).doLayout();
 		aDetails.doLayout();
+	}
+
+
+	private static void testScrollbarLayout() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			LogView view = new LogView();
+			view.setSize(1100, 500);
+			JPanel left = (JPanel)view.getComponent(2);
+			JPanel toolbar = (JPanel)((java.awt.BorderLayout)left.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
+			JToggleButton frequency = (JToggleButton)toolbar.getComponent(1);
+			JToggleButton details = (JToggleButton)toolbar.getComponent(2);
+			for (int i = 0; i < 4; i++)
+			{
+				view.doLayout();
+				((JPanel)view.getComponent(0)).doLayout();
+				((JPanel)view.getComponent(1)).doLayout();
+				JPanel log = logPanel(view);
+				JScrollBar scroll = scrollBar(view);
+				java.awt.Point logPosition = SwingUtilities.convertPoint(log, 0, 0, view);
+				java.awt.Point scrollPosition = SwingUtilities.convertPoint(scroll, 0, 0, view);
+				check(scrollPosition.y == logPosition.y && scroll.getHeight() == log.getHeight(), "scrollbar matches the log height");
+				check(scrollPosition.x == logPosition.x + log.getWidth(), "scrollbar is adjacent to the log");
+				if (i == 0 || i == 2)
+				{
+					frequency.doClick();
+				}
+				else
+				{
+					details.doClick();
+					view.setSize(1000, 400);
+				}
+			}
+		});
 	}
 
 
@@ -1642,7 +1721,7 @@ public class LogViewTest
 
 	private static JScrollBar scrollBar(LogView aView)
 	{
-		return (JScrollBar)((JPanel)aView.getComponent(1)).getComponent(0);
+		return field(aView, "mScrollBar", JScrollBar.class);
 	}
 
 
