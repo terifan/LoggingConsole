@@ -10,6 +10,12 @@
 <project name="LoggingConsole" default="default" basedir=".">
     <description>Builds, tests, and runs the project LoggingConsole.</description>
     <import file="nbproject/build-impl.xml"/>
+    <target name="test" depends="compile-test" description="Run the standalone test suite.">
+        <echo>Running LogViewTest</echo>
+        <java classname="org.terifan.logging_console.LogViewTest" fork="true" failonerror="true">
+            <classpath path="${run.test.classpath}"/>
+        </java>
+    </target>
     <!--
 
     There exist several targets which are by default empty and which can be 

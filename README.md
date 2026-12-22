@@ -6,7 +6,7 @@ LoggingConsole is a Java Swing component for displaying and exploring log rows i
 
 - Color-coded severity markers, indentation by depth, and bounded row retention.
 - Filters for severity, tag, text, and maximum depth.
-- A two-hour frequency graph with stacked severity bars.
+- A four-hour frequency graph with stacked severity bars.
 - A details pane for the most recently selected row.
 - Multi-row selection and clipboard copying.
 - Configurable date and millisecond display.
@@ -20,6 +20,8 @@ The project requires JDK 17 or later and Apache Ant. It has no external runtime 
 ```sh
 ant jar
 ```
+
+Run the standalone test suite with `ant test`.
 
 Add `dist/LoggingConsole.jar` to your application's classpath. If compiling the sources manually, include `src/org/terifan/logging_console/icons.png` in the same package as `LogView`.
 
@@ -69,16 +71,19 @@ public class Example
 
 Depth must be between 0 and 127. `LogView.add` may be called from multiple threads; it snapshots the row and queues the update on the event dispatch thread. Do not modify a row while it is being passed to `add`.
 
+Changing the component's background or foreground updates the log and frequency graph colors.
+
 The constructor's argument is the maximum number of retained rows. When the limit is reached, up to ten of the oldest rows are removed together.
 
 ## Controls
 
 - Use the toolbar to collapse the filters, toggle the frequency graph and details pane, or change timestamp display options.
-- Text filtering is case-insensitive and searches severity, tag, and message. For severity and tag filters, click a name to select it exclusively, or use checkboxes to combine values. No checked values means all values.
-- Set maximum depth to `0` to show all depths.
+- Drag the vertical edges of the filter and details panes to resize them; their widths are retained when hidden and reopened.
+- Text filtering is case-insensitive and searches severity, tag, and message. For severity and tag filters, click a name to select it exclusively, or use checkboxes to combine values. Clearing the last checked value selects all values.
+- Set maximum depth to `0` to show all depths, or to a positive value to include rows up to that depth.
 - Click rows to select them; use Ctrl-click to toggle rows and Shift-click to select a range. Press Ctrl+C to copy selected rows as tab-separated text.
 
-The frequency graph counts received rows by their timestamps in one-minute intervals over the past two hours. It follows the severity filter but is independent of the other filters and row retention. The details pane retains its displayed row even if that row is removed from the log.
+The frequency graph counts received rows by their timestamps in 240 calendar-aligned one-minute intervals, including the current minute. It follows the severity filter but is independent of the other filters and row retention. The details pane retains its displayed row even if that row is removed from the log.
 
 ## License
 
